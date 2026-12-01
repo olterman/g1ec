@@ -1,0 +1,15 @@
+[Unit]
+Description=g1ec fan curve for the TECNO MEGA MINI GAMING G1
+Documentation=https://github.com/vlinkevych/megamini-g1-toolkit
+After=multi-user.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/g1ec smart --interval 2
+# Always hand the fans back to the board if the daemon exits for any reason.
+ExecStopPost=/usr/local/bin/g1ec restore
+Restart=on-failure
+RestartSec=5s
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,14 @@
+/g1ec
+
+# kernel module build output
+/kmod/*.ko
+/kmod/*.ko.zst
+/kmod/*.o
+/kmod/.*.o
+/kmod/.*.cmd
+/kmod/*.mod
+/kmod/*.mod.c
+/kmod/Module.symvers
+/kmod/modules.order
+/kmod/.tmp_versions/
+/kmod/.cache.mk
