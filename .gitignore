@@ -1,5 +1,9 @@
 /g1ec
 
+# python
+__pycache__/
+*.pyc
+
 # kernel module build output
 /kmod/*.ko
 /kmod/*.ko.zst

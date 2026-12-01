@@ -42,8 +42,34 @@ dkms-remove:
 	rm -f $(DESTDIR)/etc/modules-load.d/g1ec_hwmon.conf
 	depmod -A
 
+# GTK4 GUI + root D-Bus daemon (uses the g1ec_hwmon driver).
+install-daemon:
+	install -Dm755 daemon/g1ecd.py $(DESTDIR)$(PREFIX)/bin/g1ecd
+	install -Dm644 daemon/g1ecd.service $(DESTDIR)/etc/systemd/system/g1ecd.service
+	sed -i 's|@PREFIX@|$(PREFIX)|g' $(DESTDIR)/etc/systemd/system/g1ecd.service
+	install -Dm644 daemon/io.github.olterman.g1ec.conf $(DESTDIR)/etc/dbus-1/system.d/io.github.olterman.g1ec.conf
+
+install-gui:
+	install -Dm755 gui/g1ec-gui.py $(DESTDIR)$(PREFIX)/bin/g1ec-gui
+	install -Dm644 gui/io.github.olterman.g1ec.desktop $(DESTDIR)$(PREFIX)/share/applications/io.github.olterman.g1ec.desktop
+	sed -i 's|@PREFIX@|$(PREFIX)|g' $(DESTDIR)$(PREFIX)/share/applications/io.github.olterman.g1ec.desktop
+	install -Dm644 gui/io.github.olterman.g1ec.svg $(DESTDIR)$(PREFIX)/share/icons/hicolor/scalable/apps/io.github.olterman.g1ec.svg
+
+install-app: install-daemon install-gui
+
+uninstall-app:
+	rm -f $(DESTDIR)$(PREFIX)/bin/g1ecd
+	rm -f $(DESTDIR)/etc/systemd/system/g1ecd.service
+	rm -f $(DESTDIR)/etc/dbus-1/system.d/io.github.olterman.g1ec.conf
+	rm -f $(DESTDIR)$(PREFIX)/bin/g1ec-gui
+	rm -f $(DESTDIR)$(PREFIX)/share/applications/io.github.olterman.g1ec.desktop
+	rm -f $(DESTDIR)$(PREFIX)/share/icons/hicolor/scalable/apps/io.github.olterman.g1ec.svg
+
+check:
+	python3 -m py_compile daemon/g1ecd.py gui/g1ec-gui.py
+
 clean:
 	rm -f g1ec
 	$(MAKE) -C kmod clean
 
-.PHONY: all install uninstall kmod kmod-clean install-kmod uninstall-kmod dkms-install dkms-remove clean
+.PHONY: all install uninstall kmod kmod-clean install-kmod uninstall-kmod dkms-install dkms-remove install-daemon install-gui install-app uninstall-app check clean

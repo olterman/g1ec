@@ -1,9 +1,9 @@
 # g1ec — Linux fan / RGB control for the TECNO MEGA MINI GAMING G1
 
-A Linux driver and CLI for the TECNO MEGA MINI GAMING G1 (board `G01RA`,
-also sold as the GEEKOM MEGAMINI G1). It talks to the same embedded controller
-(EC) the Windows vendor tool talks to and controls both fans plus the RGB
-backlight. It is built from the reverse-engineering in
+A Linux driver, CLI and small GTK4 GUI for the TECNO MEGA MINI GAMING G1
+(board `G01RA`, also sold as the GEEKOM MEGAMINI G1). It talks to the same
+embedded controller (EC) the Windows vendor tool talks to and controls both
+fans plus the RGB backlight. It is built from the reverse-engineering in
 [`vlinkevych/megamini-g1-toolkit`](https://github.com/vlinkevych/megamini-g1-toolkit)
 (MIT).
 
@@ -13,6 +13,11 @@ Verified on the target machine (board `G01RA`, BIOS 2.24):
 * Fan 1 at 50 % → 1661 RPM, at 25 % → 1043 RPM; auto returns to the board curve.
 * `g1ec_hwmon.ko` registers `g1ec-isa-0000` with both fans, both PWM channels,
   CPU/PD temperatures and the RGB on/off bit.
+* The `g1ecd` + GTK4 path is covered by an end-to-end test against a fake
+  hwmon directory and a private session bus.
+
+Layout: `g1ec.c` (CLI), `daemon/` (`g1ecd` D-Bus service), `gui/` (GTK4 app),
+`kmod/` (hwmon driver), `tests/`.
 
 The front LCD is a separate subsystem and is not handled here. See
 [Still missing](#still-missing).
@@ -198,7 +203,60 @@ sudo make dkms-remove
 
 For Secure Boot, sign and enroll the module the usual way.
 
-## Userspace daemon (alternative to the kernel module)
+## GUI (GTK4)
+
+`daemon/` contains `g1ecd`, a small root D-Bus service, and `gui/` contains the
+GTK4 app. The GUI runs as your normal user: it reads telemetry from
+`/sys/class/hwmon/...` and sends writes to `g1ecd`, which is the only process
+that writes the hwmon files. The service requires the kernel module.
+
+Dependencies on Arch:
+
+```sh
+sudo pacman -S python-gobject gtk4
+```
+
+Install and start:
+
+```sh
+sudo make install-app
+sudo systemctl daemon-reload
+sudo systemctl enable --now g1ecd
+sudo systemctl reload dbus      # load the new system-bus policy; or reboot
+g1ec-gui
+```
+
+The D-Bus policy allows members of `wheel` and `gamemode`. If your user is in
+neither, edit `daemon/io.github.olterman.g1ec.conf` and `ALLOWED_GROUPS` in
+`daemon/g1ecd.py` before installing.
+
+The window has Auto / Smart / Boost, per-fan Manual switches, live RPM and
+CPU/PD temperatures, and the case-lighting switch. The daemon restores the
+board curve on stop and implements the 95 °C CPU / 85 °C PD failsafe. Do not run
+`g1ec.service`, `fancontrol` or CoolerControl at the same time as `g1ecd`.
+
+Run from the source tree instead of installing:
+
+```sh
+sudo ./daemon/g1ecd.py          # root, system bus
+./gui/g1ec-gui.py               # normal user
+```
+
+The system-bus policy must already be installed for the second command to be
+allowed to call the daemon.
+
+## Tests
+
+```sh
+dbus-run-session -- python3 tests/test_g1ecd.py
+```
+
+This starts `g1ecd` against a temporary fake hwmon directory on a private
+session bus, exercises the D-Bus API, drives the GTK4 client, and checks that
+SIGTERM returns both fans to auto. The GUI half needs a graphical session; it
+is skipped if neither `DISPLAY` nor `WAYLAND_DISPLAY` is set.
+
+## Userspace smart-curve daemon (no GUI, no kernel module)
 
 ```sh
 sudo ./g1ec smart --interval 2

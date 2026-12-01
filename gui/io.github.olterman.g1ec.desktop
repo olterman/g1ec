@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=G1 Fan Control
+GenericName=Fan and RGB control
+Comment=Control fans and case lighting on the TECNO MEGA MINI GAMING G1
+Exec=@PREFIX@/bin/g1ec-gui
+Icon=io.github.olterman.g1ec
+Terminal=false
+Categories=System;Settings;HardwareSettings;
+Keywords=fan;rgb;tecno;megamini;g1;temperature;
+StartupNotify=true
