@@ -54,7 +54,8 @@ def make_fake(path):
 def main():
     fake = tempfile.mkdtemp(prefix="g1ec-fake-")
     make_fake(fake)
-    env = dict(os.environ, G1EC_HWMON=fake)
+    state_path = os.path.join(fake, "state.json")
+    env = dict(os.environ, G1EC_HWMON=fake, G1EC_STATE=state_path)
     proc = subprocess.Popen(
         [sys.executable, os.path.join(REPO, "daemon/g1ecd.py")],
         cwd=REPO, env=env)

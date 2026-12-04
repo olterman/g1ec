@@ -10,6 +10,7 @@ files, so the GUI can run unprivileged. Requires the g1ec_hwmon kernel module.
 import argparse
 import glob
 import grp
+import json
 import os
 import pwd
 import signal
@@ -26,9 +27,11 @@ BUS_NAME = "io.github.olterman.g1ec"
 OBJECT_PATH = "/io/github/olterman/g1ec"
 INTERFACE = "io.github.olterman.g1ec"
 ALLOWED_GROUPS = {"wheel", "gamemode"}
+DEFAULT_STATE_PATH = "/var/lib/g1ec/state.json"
 
 # Development/testing escape hatch: G1EC_BUS=session talks on the session bus,
-# G1EC_HWMON=/path points at a fake or alternate hwmon directory.
+# G1EC_HWMON=/path points at a fake or alternate hwmon directory,
+# G1EC_STATE=/path points at a fake or alternate state file.
 BUS_TYPE = (Gio.BusType.SESSION if os.environ.get("G1EC_BUS") == "session"
             else Gio.BusType.SYSTEM)
 
@@ -121,14 +124,17 @@ class G1ecDaemon:
 
         self.mode = "auto"
         self.manual = [False, False]
+        self.saved_duty = [50, 50]
+        self.saved_rgb = None
         self.last_applied = [10, 10]
         self.failsafe = False
         self.connection = None
         self.iface = None
         self.loop = GLib.MainLoop()
+        self.state_path = os.environ.get("G1EC_STATE") or DEFAULT_STATE_PATH
 
-        self._set_auto(1)
-        self._set_auto(2)
+        self._load_state()
+        self._apply_saved_state()
 
         GLib.timeout_add_seconds(2, self._tick)
         for signum in (signal.SIGINT, signal.SIGTERM):
@@ -156,6 +162,71 @@ class G1ecDaemon:
 
     def _set_auto(self, fan):
         self._write(f"pwm{fan}_enable", 0)
+
+    def _load_state(self):
+        try:
+            with open(self.state_path, encoding="ascii") as stream:
+                data = json.load(stream)
+        except (OSError, ValueError, TypeError):
+            return
+        if not isinstance(data, dict):
+            return
+
+        mode = data.get("mode")
+        if mode in ("auto", "smart", "boost"):
+            self.mode = mode
+        for index, key in enumerate(("manual1", "manual2")):
+            self.manual[index] = bool(data.get(key, False))
+        for index, key in enumerate(("duty1", "duty2")):
+            try:
+                duty = int(data.get(key, 50))
+            except (TypeError, ValueError):
+                duty = 50
+            self.saved_duty[index] = max(1, min(100, duty))
+        rgb = data.get("rgb")
+        if isinstance(rgb, bool):
+            self.saved_rgb = rgb
+
+    def _apply_saved_state(self):
+        for fan in (1, 2):
+            if self.manual[fan - 1]:
+                self._write_fan(fan, self.saved_duty[fan - 1])
+
+        if self.mode == "auto":
+            for fan in (1, 2):
+                if not self.manual[fan - 1]:
+                    self._set_auto(fan)
+        elif self.mode == "boost":
+            for fan in (1, 2):
+                if not self.manual[fan - 1]:
+                    self._write_fan(fan, 100)
+        else:
+            self.last_applied = [10, 10]
+            self._smart_apply(force=True)
+
+        if self.saved_rgb is not None:
+            self._write("rgb_backlight", 1 if self.saved_rgb else 0)
+
+    def save_state(self):
+        data = {
+            "mode": self.mode,
+            "manual1": self.manual[0],
+            "manual2": self.manual[1],
+            "duty1": self._duty(1) if self.manual[0] else 0,
+            "duty2": self._duty(2) if self.manual[1] else 0,
+            "rgb": bool(self._read("rgb_backlight")),
+        }
+        directory = os.path.dirname(self.state_path)
+        try:
+            if directory:
+                os.makedirs(directory, exist_ok=True)
+            temporary = self.state_path + ".tmp"
+            with open(temporary, "w", encoding="ascii") as stream:
+                json.dump(data, stream)
+            os.chmod(temporary, 0o600)
+            os.replace(temporary, self.state_path)
+        except OSError as exc:
+            print(f"g1ecd: could not save state: {exc}", file=sys.stderr)
 
     def _critical(self):
         return (self._read("temp1_input") // 1000 >= 95 or
@@ -190,6 +261,7 @@ class G1ecDaemon:
             duty = 100
         self._write_fan(fan, duty)
         self.manual[fan - 1] = True
+        self.save_state()
 
     def set_fan_auto(self, fan):
         if fan not in (1, 2):
@@ -202,6 +274,7 @@ class G1ecDaemon:
         else:
             self.last_applied[fan - 1] = -1
             self._smart_apply()
+        self.save_state()
 
     def set_mode(self, mode):
         if mode not in ("auto", "smart", "boost"):
@@ -218,9 +291,11 @@ class G1ecDaemon:
         else:
             self.last_applied = [10, 10]
             self._smart_apply(force=True)
+        self.save_state()
 
     def set_rgb(self, on):
         self._write("rgb_backlight", 1 if on else 0)
+        self.save_state()
 
     # ---- smart curve ---------------------------------------------------
     def _smart_apply(self, force=False):
@@ -231,7 +306,7 @@ class G1ecDaemon:
             target = 100
 
         for fan in (1, 2):
-            if self.manual[fan - 1] and not force:
+            if self.manual[fan - 1]:
                 continue
             previous = self.last_applied[fan - 1]
             if force or target >= previous:

@@ -245,10 +245,42 @@ sudo ./daemon/g1ecd.py          # root, system bus
 The system-bus policy must already be installed for the second command to be
 allowed to call the daemon.
 
+## State persistence
+
+`g1ecd` saves your last control choice in `/var/lib/g1ec/state.json` and
+restores it when the service starts after a reboot.
+
+It stores the global mode (`auto`, `smart`, `boost`), any per-fan manual duty,
+and the RGB backlight state. The kernel module itself always probes into Auto;
+`g1ecd` applies the saved choice a moment later.
+
+- Selecting **Auto** is saved too, so Auto becomes the boot default.
+- Manual duties are clamped to 1–100 % when restored.
+- The thermal failsafe is not persisted; it is re-evaluated from live
+  temperatures.
+- `g1ecd` still returns the fans to the board curve when it stops; the saved
+  choice is restored on the next start/reboot.
+- To reset, stop `g1ecd`, delete `/var/lib/g1ec/state.json`, and start it again
+  (or select Auto, which overwrites the file with Auto).
+- systemd creates `/var/lib/g1ec` via `StateDirectory=g1ec`; the state file is
+  root-owned, mode 0600.
+
+After updating the daemon and unit:
+
+```sh
+sudo make install-app
+sudo systemctl daemon-reload
+sudo systemctl restart g1ecd
+```
+
+If no state file exists yet, the first start comes up in Auto; set your
+preferred mode once and it will persist from then on.
+
 ## Tests
 
 ```sh
 dbus-run-session -- python3 tests/test_g1ecd.py
+dbus-run-session -- python3 tests/test_persist.py
 ```
 
 This starts `g1ecd` against a temporary fake hwmon directory on a private

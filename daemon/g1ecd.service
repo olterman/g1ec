@@ -7,6 +7,8 @@ Wants=systemd-modules-load.service
 [Service]
 Type=dbus
 BusName=io.github.olterman.g1ec
+StateDirectory=g1ec
+StateDirectoryMode=0700
 ExecStart=@PREFIX@/bin/g1ecd
 ExecStopPost=@PREFIX@/bin/g1ecd --restore
 Restart=on-failure
